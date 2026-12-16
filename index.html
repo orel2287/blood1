@@ -14,9 +14,9 @@
     --muted: #94a3b8;
     --accent: #38bdf8;
     --success: #22c55e;
-    --success-bg: rgba(34, 197, 94, 0.14);
+    --success-bg: rgba(34, 197, 94, 0.16);
     --danger: #ef4444;
-    --danger-bg: rgba(239, 68, 68, 0.14);
+    --danger-bg: rgba(239, 68, 68, 0.16);
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -148,13 +148,25 @@
     cursor: pointer;
     transition: all 0.14s ease;
   }
-  .option-btn:hover {
+  .option-btn:not(:disabled):hover {
     background: var(--card-hover);
     border-color: #475569;
   }
-  .option-btn.selected {
-    border-color: var(--accent);
-    background: rgba(56, 189, 248, 0.15);
+  .option-btn:disabled {
+    cursor: default;
+  }
+  .option-btn.opt-correct {
+    border-color: var(--success);
+    background: var(--success-bg);
+    color: #dcfce7;
+  }
+  .option-btn.opt-wrong {
+    border-color: var(--danger);
+    background: var(--danger-bg);
+    color: #fee2e2;
+  }
+  .option-btn.opt-dim {
+    opacity: 0.55;
   }
   .opt-letter {
     flex-shrink: 0;
@@ -170,10 +182,32 @@
     font-size: 0.84rem;
     color: var(--muted);
   }
-  .option-btn.selected .opt-letter {
-    background: var(--accent);
-    color: #0f172a;
-    border-color: var(--accent);
+  .option-btn.opt-correct .opt-letter {
+    background: var(--success);
+    color: #052e16;
+    border-color: var(--success);
+  }
+  .option-btn.opt-wrong .opt-letter {
+    background: var(--danger);
+    color: #fff;
+    border-color: var(--danger);
+  }
+  .feedback-box {
+    margin-top: 14px;
+    padding: 11px 14px;
+    border-radius: 11px;
+    font-size: 0.94rem;
+    font-weight: 600;
+  }
+  .feedback-ok {
+    background: var(--success-bg);
+    color: #86efac;
+    border: 1px solid rgba(34, 197, 94, 0.35);
+  }
+  .feedback-err {
+    background: var(--danger-bg);
+    color: #fca5a5;
+    border: 1px solid rgba(239, 68, 68, 0.35);
   }
   .nav-row {
     display: flex;
@@ -281,7 +315,7 @@
     <div class="start-controls">
       <p style="text-align:center; color: var(--muted); font-size: 0.94rem;">
         На экране отображается строго <strong>1 вопрос</strong> и 4 варианта ответа.<br>
-        Вопросы и варианты перемешиваются при каждом запуске, а правильные ответы показываются в конце только при ошибке.
+        После нажатия на вариант сразу видно, правильный он или нет.
       </p>
       <div style="width:100%;">
         <div style="font-size:0.88rem; color:var(--muted); margin-bottom:8px; text-align:center;">Сколько вопросов пройти:</div>
@@ -300,7 +334,7 @@
     <div class="progress-wrap">
       <div class="progress-top">
         <span id="progress-label">Вопрос 1 из 149</span>
-        <span id="answered-label">Отвечено: 0</span>
+        <span id="answered-label">Верно: 0 / 0</span>
       </div>
       <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
     </div>
@@ -308,6 +342,7 @@
     <div class="q-badge" id="q-orig-num">№ 001</div>
     <div class="q-text" id="q-text">Текст вопроса</div>
     <div class="options" id="options-box"></div>
+    <div id="feedback-box" class="feedback-box hidden"></div>
 
     <div class="nav-row">
       <button class="btn btn-outline" id="prev-btn">← Назад</button>
@@ -399,10 +434,20 @@ function startQuiz(pool, limit) {
 function renderQuestion() {
   const qObj = sessionQuestions[currentIndex];
   const total = sessionQuestions.length;
-  const answeredCount = userAnswers.filter(a => a !== null).length;
+  const chosenIdx = userAnswers[currentIndex];
+  const isAnswered = chosenIdx !== null;
+
+  let answeredCount = 0;
+  let rightSoFar = 0;
+  userAnswers.forEach((ans, idx) => {
+    if (ans !== null) {
+      answeredCount++;
+      if (sessionQuestions[idx].options[ans].isCorrect) rightSoFar++;
+    }
+  });
 
   document.getElementById('progress-label').textContent = `Вопрос ${currentIndex + 1} из ${total}`;
-  document.getElementById('answered-label').textContent = `Отвечено: ${answeredCount}`;
+  document.getElementById('answered-label').textContent = `Верно: ${rightSoFar} / ${answeredCount}`;
   document.getElementById('progress-fill').style.width = `${((currentIndex + 1) / total) * 100}%`;
 
   document.getElementById('q-orig-num').textContent = `Вопрос № ${String(qObj.id).padStart(3, '0')}`;
@@ -413,28 +458,61 @@ function renderQuestion() {
 
   qObj.options.forEach((opt, idx) => {
     const btn = document.createElement('button');
-    btn.className = 'option-btn' + (userAnswers[currentIndex] === idx ? ' selected' : '');
-    btn.innerHTML = `<span class="opt-letter">${LETTERS[idx]}</span><span>${opt.text}</span>`;
-    btn.addEventListener('click', () => {
-      userAnswers[currentIndex] = idx;
-      renderQuestion();
-    });
+    let cls = 'option-btn';
+
+    if (isAnswered) {
+      btn.disabled = true;
+      if (opt.isCorrect) {
+        cls += ' opt-correct';
+      } else if (idx === chosenIdx) {
+        cls += ' opt-wrong';
+      } else {
+        cls += ' opt-dim';
+      }
+    }
+
+    btn.className = cls;
+    const mark = isAnswered ? (opt.isCorrect ? '✓' : (idx === chosenIdx ? '✕' : LETTERS[idx])) : LETTERS[idx];
+    btn.innerHTML = `<span class="opt-letter">${mark}</span><span>${opt.text}</span>`;
+
+    if (!isAnswered) {
+      btn.addEventListener('click', () => {
+        userAnswers[currentIndex] = idx;
+        renderQuestion();
+      });
+    }
     box.appendChild(btn);
   });
+
+  const fbBox = document.getElementById('feedback-box');
+  if (isAnswered) {
+    const chosenOpt = qObj.options[chosenIdx];
+    const correctOpt = qObj.options.find(o => o.isCorrect);
+    fbBox.classList.remove('hidden');
+    if (chosenOpt.isCorrect) {
+      fbBox.className = 'feedback-box feedback-ok';
+      fbBox.textContent = '✓ Правильно!';
+    } else {
+      fbBox.className = 'feedback-box feedback-err';
+      fbBox.textContent = `✕ Неверно. Правильный ответ: ${correctOpt.text}`;
+    }
+  } else {
+    fbBox.classList.add('hidden');
+  }
 
   const prevBtn = document.getElementById('prev-btn');
   const nextBtn = document.getElementById('next-btn');
 
   prevBtn.disabled = currentIndex === 0;
-  nextBtn.disabled = userAnswers[currentIndex] === null;
+  nextBtn.disabled = !isAnswered;
   nextBtn.textContent = currentIndex === total - 1 ? 'Завершить тест ✓' : 'Далее →';
-  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 document.getElementById('prev-btn').addEventListener('click', () => {
   if (currentIndex > 0) {
     currentIndex--;
     renderQuestion();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 });
 
@@ -443,6 +521,7 @@ document.getElementById('next-btn').addEventListener('click', () => {
   if (currentIndex < sessionQuestions.length - 1) {
     currentIndex++;
     renderQuestion();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   } else {
     finishQuiz();
   }
